@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>ثبت مالی</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root{
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --text: var(--tg-theme-text-color, #1a1a1a);
+    --hint: var(--tg-theme-hint-color, #8a8a8a);
+    --accent: var(--tg-theme-button-color, #2481cc);
+    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+    --card: var(--tg-theme-secondary-bg-color, #f2f4f7);
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  body{margin:0; padding:16px; background:var(--bg); color:var(--text);
+       font-family:-apple-system,"Segoe UI",Tahoma,sans-serif; font-size:16px}
+  h1{font-size:20px; margin:4px 0 2px}
+  .sub{color:var(--hint); font-size:13px; margin-bottom:18px}
+  .label{font-size:14px; font-weight:700; margin:18px 0 8px}
+  .chips{display:flex; flex-wrap:wrap; gap:8px}
+  .chip{border:2px solid transparent; background:var(--card); color:var(--text);
+        border-radius:14px; padding:10px 14px; font-size:15px; cursor:pointer}
+  .chip.on{border-color:var(--accent); font-weight:700}
+  .amount-row{display:flex; gap:8px; align-items:stretch}
+  input[type=text],input[type=number]{width:100%; padding:14px; font-size:20px; border:none;
+        border-radius:14px; background:var(--card); color:var(--text); outline:none}
+  input.note{font-size:16px}
+  .preview{color:var(--hint); font-size:13px; margin-top:6px; min-height:18px}
+  .units{display:flex; gap:6px}
+  .units .chip{padding:10px 10px; font-size:13px}
+  button.submit{width:100%; margin-top:26px; padding:16px; border:none; border-radius:16px;
+        background:var(--accent); color:var(--accent-text); font-size:17px; font-weight:700; cursor:pointer}
+  button.submit:disabled{opacity:.45}
+  .fallback{display:none; margin-top:16px; background:var(--card); border-radius:14px; padding:14px; font-size:14px; line-height:1.9}
+  .fallback code{display:block; direction:rtl; background:var(--bg); border-radius:10px; padding:10px; margin-top:8px; font-family:inherit}
+</style>
+</head>
+<body>
+<h1>ثبت خرج و دخل 🌿</h1>
+<div class="sub">دسته و حساب را انتخاب کن، مبلغ را بنویس و ثبت را بزن. خلاصه هر شب ساعت ۲۳:۳۰ در همین ربات می‌آید.</div>
+
+<div class="label">دسته</div>
+<div class="chips" id="cats"></div>
+
+<div class="label">مبلغ</div>
+<div class="amount-row">
+  <input type="number" id="amount" inputmode="numeric" placeholder="مثلاً ۱۸۰">
+  <div class="units" id="units"></div>
+</div>
+<div class="preview" id="preview"></div>
+
+<div class="label">حساب <button id="editAccounts" style="float:left;border:none;background:none;color:var(--accent);font-size:13px;cursor:pointer">✏️ ویرایش اسم حساب‌ها</button></div>
+<div class="chips" id="accounts"></div>
+<div id="accountEditor" style="display:none;margin-top:10px"></div>
+
+<div class="label">شرح (اختیاری)</div>
+<input type="text" class="note" id="note" placeholder="مثلاً قهوه، خوراک، حقوق ماهانه">
+<div class="chips" id="quick" style="margin-top:8px"></div>
+
+<button class="submit" id="submit" disabled>ثبت</button>
+
+<div class="fallback" id="fallback">
+  ارسال مستقیم از این مسیر ممکن نشد. این متن را کپی کن و در چت ربات بفرست:
+  <code id="fallbackText"></code>
+</div>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+const CATS = [
+  {id:"ضروری", icon:"🧺"},
+  {id:"سبک زندگی", icon:"☕"},
+  {id:"قسط و بدهی", icon:"🧾"},
+  {id:"درآمد", icon:"💰"},
+  {id:"پس‌انداز", icon:"🐷"},
+];
+const ACCOUNTS = [{id:"A1",label:"🔷 حساب ۱"},{id:"A2",label:"🔶 حساب ۲"},{id:"A3",label:"🟢 حساب ۳"},{id:"A4",label:"🟣 حساب ۴"},{id:"A5",label:"💵 نقدی"}];
+const UNITS = [
+  {id:"هزار تومان", mult:1000},
+  {id:"میلیون تومان", mult:1000000},
+  {id:"تومان", mult:1},
+];
+const QUICK = ["قهوه","خوراک","رفت‌وآمد","خرید","رستوران","حقوق"];
+
+let cat = "سبک زندگی", account = "A2", unit = UNITS[0];
+
+function chips(el, items, get, set){
+  el.innerHTML = "";
+  items.forEach(it=>{
+    const b=document.createElement("button");
+    b.className="chip"+(get()===it.id||get()===it?" on":"");
+    b.textContent = it.label || (it.icon ? it.icon+" "+it.id : (it.id||it));
+    b.onclick=()=>{ set(it); render(); };
+    el.appendChild(b);
+  });
+}
+const fa = n => n.toLocaleString("fa-IR");
+function amountToman(){
+  const v = parseFloat(document.getElementById("amount").value);
+  return isNaN(v)||v<=0 ? 0 : Math.round(v*unit.mult);
+}
+function render(){
+  chips(document.getElementById("cats"), CATS, ()=>cat, v=>cat=v.id);
+  chips(document.getElementById("accounts"), ACCOUNTS.map(a=>({id:a.id,icon:"",label:a.label})), ()=>account, v=>account=v.id);
+  chips(document.getElementById("units"), UNITS, ()=>unit.id, v=>unit=v);
+  const q=document.getElementById("quick"); q.innerHTML="";
+  QUICK.forEach(w=>{
+    const b=document.createElement("button"); b.className="chip"; b.textContent=w;
+    b.onclick=()=>{ document.getElementById("note").value=w; };
+    q.appendChild(b);
+  });
+  const t=amountToman();
+  document.getElementById("preview").textContent = t ? "= "+fa(t)+" تومان" : "";
+  document.getElementById("submit").disabled = !t;
+}
+document.getElementById("amount").addEventListener("input", render);
+
+document.getElementById("submit").onclick = ()=>{
+  const data = {
+    kind:"budget_entry",
+    category: cat,
+    amount_toman: amountToman(),
+    account: account,
+    account_label: (ACCOUNTS.find(a=>a.id===account)||{}).label || account,
+    note: document.getElementById("note").value.trim(),
+  };
+  let sent=false;
+  try{
+    if (tg && tg.sendData){ tg.sendData(JSON.stringify(data)); sent=true; }
+  }catch(e){ sent=false; }
+  if(!sent){
+    const accLabel=(ACCOUNTS.find(a=>a.id===data.account)||{}).label||data.account;
+    const txt = (data.note||data.category)+" "+fa(data.amount_toman)+" تومان | "+data.category+" | "+accLabel;
+    document.getElementById("fallbackText").textContent = txt;
+    document.getElementById("fallback").style.display="block";
+  }
+};
+
+function applyNames(names){
+  if(!names) return;
+  ACCOUNTS.forEach(a=>{ if(names[a.id]) a.label = names[a.id]; });
+  render();
+}
+function loadNames(){
+  try{
+    if(tg && tg.CloudStorage){
+      tg.CloudStorage.getItem("account_names",(err,val)=>{
+        if(!err && val){ try{ applyNames(JSON.parse(val)); return; }catch(e){} }
+        const local=localStorage.getItem("account_names");
+        if(local) applyNames(JSON.parse(local));
+      });
+      return;
+    }
+  }catch(e){}
+  const local=localStorage.getItem("account_names");
+  if(local) applyNames(JSON.parse(local));
+}
+function saveNames(names){
+  localStorage.setItem("account_names", JSON.stringify(names));
+  try{ if(tg && tg.CloudStorage) tg.CloudStorage.setItem("account_names", JSON.stringify(names)); }catch(e){}
+}
+document.getElementById("editAccounts").onclick=()=>{
+  const box=document.getElementById("accountEditor");
+  if(box.style.display!=="none"){ box.style.display="none"; return; }
+  box.innerHTML="";
+  ACCOUNTS.forEach(a=>{
+    const inp=document.createElement("input");
+    inp.type="text"; inp.className="note"; inp.style.marginBottom="8px";
+    inp.value=a.label; inp.dataset.acc=a.id;
+    box.appendChild(inp);
+  });
+  const save=document.createElement("button");
+  save.className="submit"; save.style.marginTop="4px"; save.textContent="ذخیره اسم حساب‌ها";
+  save.onclick=()=>{
+    const names={};
+    box.querySelectorAll("input").forEach(inp=>{ names[inp.dataset.acc]=inp.value.trim(); });
+    saveNames(names); applyNames(names);
+    box.style.display="none";
+  };
+  box.appendChild(save);
+  const hint=document.createElement("div");
+  hint.className="preview";
+  hint.textContent="اسم‌ها فقط در حساب تلگرام خودت ذخیره می‌شود و روی گیت‌هاب نمی‌رود.";
+  box.appendChild(hint);
+  box.style.display="block";
+};
+render();
+loadNames();
+</script>
+</body>
+</html>
