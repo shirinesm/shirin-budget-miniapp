@@ -42,8 +42,9 @@
 <h1>ثبت خرج و دخل 🌿</h1>
 <div class="sub">دسته و حساب را انتخاب کن، مبلغ را بنویس و ثبت را بزن. خلاصه هر شب ساعت ۲۳:۳۰ در همین ربات می‌آید.</div>
 
-<div class="label">دسته</div>
+<div class="label">دسته <button id="editCats" style="float:left;border:none;background:none;color:var(--accent);font-size:13px;cursor:pointer">✏️ ویرایش دسته‌ها</button></div>
 <div class="chips" id="cats"></div>
+<div id="catEditor" style="display:none;margin-top:10px"></div>
 
 <div class="label">مبلغ</div>
 <div class="amount-row">
@@ -71,12 +72,13 @@
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) { tg.ready(); tg.expand(); }
 
-const CATS = [
-  {id:"ضروری", icon:"🧺"},
-  {id:"سبک زندگی", icon:"☕"},
-  {id:"قسط و بدهی", icon:"🧾"},
-  {id:"درآمد", icon:"💰"},
-  {id:"پس‌انداز", icon:"🐷"},
+const BASE_CATS = ["ضروری","سبک زندگی","قسط و بدهی","درآمد","پس‌انداز"];
+let CATS = [
+  {id:"ضروری", icon:"🧺", base:"ضروری"},
+  {id:"سبک زندگی", icon:"☕", base:"سبک زندگی"},
+  {id:"قسط و بدهی", icon:"🧾", base:"قسط و بدهی"},
+  {id:"درآمد", icon:"💰", base:"درآمد"},
+  {id:"پس‌انداز", icon:"🐷", base:"پس‌انداز"},
 ];
 const ACCOUNTS = [{id:"A1",label:"🔷 حساب ۱"},{id:"A2",label:"🔶 حساب ۲"},{id:"A3",label:"🟢 حساب ۳"},{id:"A4",label:"🟣 حساب ۴"},{id:"A5",label:"💵 نقدی"}];
 const UNITS = [
@@ -123,6 +125,7 @@ document.getElementById("submit").onclick = ()=>{
   const data = {
     kind:"budget_entry",
     category: cat,
+    base_category: (CATS.find(c=>c.id===cat)||{}).base || cat,
     amount_toman: amountToman(),
     account: account,
     account_label: (ACCOUNTS.find(a=>a.id===account)||{}).label || account,
@@ -188,8 +191,69 @@ document.getElementById("editAccounts").onclick=()=>{
   box.appendChild(hint);
   box.style.display="block";
 };
+
+function saveCats(){
+  const val=JSON.stringify(CATS);
+  localStorage.setItem("categories", val);
+  try{ if(tg && tg.CloudStorage) tg.CloudStorage.setItem("categories", val); }catch(e){}
+}
+function loadCats(){
+  const apply=v=>{ try{ const arr=JSON.parse(v); if(Array.isArray(arr)&&arr.length){ CATS=arr; if(!CATS.find(c=>c.id===cat)) cat=CATS[0].id; render(); } }catch(e){} };
+  try{
+    if(tg && tg.CloudStorage){
+      tg.CloudStorage.getItem("categories",(err,val)=>{
+        if(!err && val){ apply(val); return; }
+        const local=localStorage.getItem("categories"); if(local) apply(local);
+      });
+      return;
+    }
+  }catch(e){}
+  const local=localStorage.getItem("categories"); if(local) apply(local);
+}
+function renderCatEditor(){
+  const box=document.getElementById("catEditor");
+  box.innerHTML="";
+  CATS.forEach((c,i)=>{
+    const row=document.createElement("div");
+    row.style.display="flex"; row.style.gap="6px"; row.style.marginBottom="8px";
+    const inp=document.createElement("input");
+    inp.type="text"; inp.className="note"; inp.value=c.id; inp.style.flex="1";
+    inp.onchange=()=>{ const old=c.id; c.id=inp.value.trim()||old; if(cat===old) cat=c.id; saveCats(); render(); };
+    const del=document.createElement("button");
+    del.className="chip"; del.textContent="🗑";
+    del.onclick=()=>{ if(CATS.length<=1) return; CATS.splice(i,1); if(cat===c.id) cat=CATS[0].id; saveCats(); render(); renderCatEditor(); };
+    row.appendChild(inp); row.appendChild(del); box.appendChild(row);
+  });
+  const addRow=document.createElement("div");
+  addRow.style.display="flex"; addRow.style.gap="6px"; addRow.style.marginTop="12px";
+  const nameInp=document.createElement("input");
+  nameInp.type="text"; nameInp.className="note"; nameInp.placeholder="دسته جدید، مثلاً سیگار"; nameInp.style.flex="1";
+  const baseSel=document.createElement("select");
+  baseSel.style.borderRadius="14px"; baseSel.style.border="none"; baseSel.style.background="var(--card)"; baseSel.style.color="var(--text)"; baseSel.style.padding="0 8px";
+  BASE_CATS.forEach(b=>{ const o=document.createElement("option"); o.value=b; o.textContent="جزو "+b; baseSel.appendChild(o); });
+  const addBtn=document.createElement("button");
+  addBtn.className="chip"; addBtn.textContent="➕ افزودن";
+  addBtn.onclick=()=>{
+    const name=nameInp.value.trim(); if(!name) return;
+    if(CATS.find(c=>c.id===name)) return;
+    CATS.push({id:name, icon:"🏷️", base:baseSel.value});
+    saveCats(); render(); renderCatEditor();
+  };
+  addRow.appendChild(nameInp); addRow.appendChild(baseSel); addRow.appendChild(addBtn);
+  box.appendChild(addRow);
+  const hint=document.createElement("div");
+  hint.className="preview";
+  hint.textContent="دسته‌های جدید در خلاصه شبانه جدا نشان داده می‌شوند و در جدول ماهانه جزو دسته‌ای حساب می‌شوند که انتخاب کرده‌ای. تغییرها فقط در حساب تلگرام خودت ذخیره می‌شود.";
+  box.appendChild(hint);
+}
+document.getElementById("editCats").onclick=()=>{
+  const box=document.getElementById("catEditor");
+  if(box.style.display!=="none"){ box.style.display="none"; return; }
+  renderCatEditor(); box.style.display="block";
+};
 render();
 loadNames();
+loadCats();
 </script>
 </body>
 </html>
