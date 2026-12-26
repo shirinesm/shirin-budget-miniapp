@@ -73,7 +73,7 @@
 <button class="submit" id="setBalance" disabled style="margin-top:10px">ثبت موجودی فعلی این حساب</button>
 
 <div class="fallback" id="fallback">
-  ارسال مستقیم از این مسیر ممکن نشد. این متن را کپی کن و در چت ربات بفرست:
+  اگر پیام تأیید ثبت در ربات نیامد، این متن را کپی کن و در چت ربات بفرست. برای ثبت مستقیم، مینی‌اپ را از دکمه کیبورد «🧾 ثبت خرج و دخل» باز کن، نه از منوی کنار کادر پیام:
   <code id="fallbackText"></code>
 </div>
 
@@ -144,7 +144,8 @@ document.getElementById("submit").onclick = ()=>{
   try{
     if (tg && tg.sendData){ tg.sendData(JSON.stringify(data)); sent=true; }
   }catch(e){ sent=false; }
-  if(!sent){
+  if(true){ // sendData only works from the keyboard button; always show fallback
+    sent=false;
     const accLabel=(ACCOUNTS.find(a=>a.id===data.account)||{}).label||data.account;
     const txt = (data.note||data.category)+" "+fa(data.amount_toman)+" تومان | "+data.category+" | "+accLabel;
     document.getElementById("fallbackText").textContent = txt;
