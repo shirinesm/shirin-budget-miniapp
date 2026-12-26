@@ -63,6 +63,15 @@
 
 <button class="submit" id="submit" disabled>ثبت</button>
 
+<div class="label">موجودی حساب‌ها</div>
+<div class="sub" style="margin-bottom:8px">موجودی فعلی حسابی که بالا انتخاب کرده‌ای را یک بار اینجا وارد کن؛ از آن به بعد با هر ثبت، موجودی همان حساب در ربات خودکار به‌روز می‌شود.</div>
+<div class="amount-row">
+  <input type="number" id="balanceAmount" inputmode="numeric" placeholder="موجودی فعلی">
+  <div class="units" id="balanceUnits"></div>
+</div>
+<div class="preview" id="balancePreview"></div>
+<button class="submit" id="setBalance" disabled style="margin-top:10px">ثبت موجودی فعلی این حساب</button>
+
 <div class="fallback" id="fallback">
   ارسال مستقیم از این مسیر ممکن نشد. این متن را کپی کن و در چت ربات بفرست:
   <code id="fallbackText"></code>
@@ -107,7 +116,7 @@ function amountToman(){
 }
 function render(){
   chips(document.getElementById("cats"), CATS, ()=>cat, v=>cat=v.id);
-  chips(document.getElementById("accounts"), ACCOUNTS.map(a=>({id:a.id,icon:"",label:a.label})), ()=>account, v=>account=v.id);
+  chips(document.getElementById("accounts"), ACCOUNTS.map(a=>({id:a.id,icon:"",label:a.label})), ()=>account, v=>{account=v.id; if(window.renderBalance) renderBalance();});
   chips(document.getElementById("units"), UNITS, ()=>unit.id, v=>unit=v);
   const q=document.getElementById("quick"); q.innerHTML="";
   QUICK.forEach(w=>{
@@ -251,7 +260,35 @@ document.getElementById("editCats").onclick=()=>{
   if(box.style.display!=="none"){ box.style.display="none"; return; }
   renderCatEditor(); box.style.display="block";
 };
+let balanceUnit = UNITS[1]; // میلیون تومان default for balances
+function balanceToman(){
+  const v=parseFloat(document.getElementById("balanceAmount").value);
+  return isNaN(v)||v<0 ? 0 : Math.round(v*balanceUnit.mult);
+}
+function renderBalance(){
+  chips(document.getElementById("balanceUnits"), UNITS, ()=>balanceUnit.id, v=>{balanceUnit=v; renderBalance();});
+  const t=balanceToman();
+  const acc=(ACCOUNTS.find(a=>a.id===account)||{}).label||account;
+  document.getElementById("balancePreview").textContent =
+    document.getElementById("balanceAmount").value==="" ? "" : acc+" = "+fa(t)+" تومان";
+  document.getElementById("setBalance").disabled =
+    document.getElementById("balanceAmount").value==="";
+}
+document.getElementById("balanceAmount").addEventListener("input", renderBalance);
+document.getElementById("setBalance").onclick=()=>{
+  const data={kind:"opening_balance", account:account,
+    account_label:(ACCOUNTS.find(a=>a.id===account)||{}).label||account,
+    amount_toman:balanceToman()};
+  let sent=false;
+  try{ if(tg && tg.sendData){ tg.sendData(JSON.stringify(data)); sent=true; } }catch(e){}
+  if(!sent){
+    document.getElementById("fallbackText").textContent =
+      "موجودی "+data.account_label+" "+fa(data.amount_toman)+" تومان";
+    document.getElementById("fallback").style.display="block";
+  }
+};
 render();
+renderBalance();
 loadNames();
 loadCats();
 </script>
